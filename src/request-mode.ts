@@ -1,10 +1,16 @@
 export type EffortLevel = "low" | "medium" | "high" | "xhigh" | "max";
 
-export type AllowedModel =
-  | "claude-opus-5"
-  | "claude-sonnet-5"
-  | "claude-haiku-4-5"
-  | "claude-fable-5";
+export const ALLOWED_MODELS = [
+  "claude-opus-5",
+  "claude-sonnet-5",
+  "claude-haiku-4-5",
+  "claude-fable-5",
+  "claude-opus-5-5",
+  "claude-sonnet-5-5",
+  "claude-haiku-5-5",
+] as const;
+
+export type AllowedModel = (typeof ALLOWED_MODELS)[number];
 
 export interface RequestMode {
   model?: AllowedModel;
@@ -25,6 +31,22 @@ export const OPUS_MODEL: AllowedModel = "claude-opus-5";
 export const SONNET_MODEL: AllowedModel = "claude-sonnet-5";
 export const HAIKU_MODEL: AllowedModel = "claude-haiku-4-5";
 export const FABLE_MODEL: AllowedModel = "claude-fable-5";
+
+/**
+ * Default model for requests without a trigger or channel override, from the
+ * DEFAULT_MODEL env var. Unset keeps Opus; an unknown value fails at startup
+ * rather than on the first Slack message.
+ */
+export const parseDefaultModel = (value: string | undefined): AllowedModel => {
+  const model = value?.trim();
+  if (!model) return OPUS_MODEL;
+  if ((ALLOWED_MODELS as readonly string[]).includes(model)) {
+    return model as AllowedModel;
+  }
+  throw new Error(
+    `DEFAULT_MODEL must be one of ${ALLOWED_MODELS.join(", ")} (got "${model}")`,
+  );
+};
 
 /**
  * Optional per-deployment Slack emoji shortcodes (with colons, e.g.
@@ -68,8 +90,9 @@ const MODE_TIERS: {
   },
 ];
 
+// Haiku 4.5 rejects effort; Haiku 5.5 accepts it.
 const supportsEffort = (model: string | undefined): boolean =>
-  !model?.toLowerCase().includes("haiku");
+  !model?.toLowerCase().includes("haiku-4");
 
 // Fast mode is Opus-only. `undefined` means the default model (Opus), so it
 // qualifies; any explicitly pinned non-Opus model does not.

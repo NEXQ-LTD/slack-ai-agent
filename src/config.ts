@@ -3,7 +3,7 @@ import crypto from "crypto";
 import fs from "fs";
 import os from "os";
 import path from "path";
-import { OPUS_MODEL } from "./request-mode";
+import { parseDefaultModel } from "./request-mode";
 
 dotenv.config();
 
@@ -162,7 +162,8 @@ export const config = {
         "Missing required environment variable: set ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN + ANTHROPIC_BASE_URL",
       );
     })(),
-    model: OPUS_MODEL, // Claude Opus 5 - most capable model
+    // DEFAULT_MODEL env var; Claude Opus 5 when unset.
+    model: parseDefaultModel(process.env.DEFAULT_MODEL),
   },
   slackWorkspaceUrl: getRequiredEnv("SLACK_WORKSPACE_URL"),
   // Optional Slack channel for operational alerts (e.g. model fallback). When
