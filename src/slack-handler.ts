@@ -61,6 +61,30 @@ const isBotAuthoredMessage = (msg: {
   msg.subtype === "bot_message" ||
   msg.user === SLACKBOT_USER_ID;
 
+// Hosts that serve images only to signed-in users. Slack fetches image blocks
+// anonymously, fails, and rejects the whole message (invalid_blocks).
+const PRIVATE_IMAGE_HOSTS = [
+  "github.com",
+  "raw.githubusercontent.com",
+  "drive.google.com",
+  "docs.google.com",
+  "lh3.googleusercontent.com",
+  "notion.so",
+  "www.notion.so",
+  "notion.site",
+  "app.assuric.com",
+];
+
+/** True when Slack can likely fetch the image URL without credentials. */
+export const isPublicImageUrl = (url: string): boolean => {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return !PRIVATE_IMAGE_HOSTS.some(h => host === h || host.endsWith(`.${h}`));
+  } catch {
+    return false;
+  }
+};
+
 export class SlackHandler {
   private app: App;
   private claudeHandler: ClaudeHandler;
@@ -1947,8 +1971,10 @@ export class SlackHandler {
 
     const blocks: any[] = [{ type: "section", text: { type: "mrkdwn", text } }];
 
-    // Append an image block for each extracted URL (Slack allows up to 50 blocks)
-    for (const url of imageUrls) {
+    // Append an image block for each extracted URL (Slack allows up to 50 blocks).
+    // Skip URLs Slack cannot download (private repos, Drive, Notion): one failed
+    // image makes chat.postMessage reject the whole reply with invalid_blocks.
+    for (const url of imageUrls.filter(isPublicImageUrl)) {
       blocks.push({
         type: "image",
         image_url: url,
