@@ -14,6 +14,13 @@ import { ButtonMetadataStore } from "./button-metadata";
 import { splitMessageForSlack } from "./message-splitter";
 import { resolveMode } from "./request-mode";
 import {
+  extractImageRefs,
+  fetchDriveImage,
+  isImageSharingEnabled,
+  parseImageSharingConfig,
+  resolveLocalImage,
+} from "./image-sharing";
+import {
   passesSmartReplyStructuralFilter,
   classifySmartReplyCandidate,
 } from "./smart-reply-filter";
@@ -1638,6 +1645,50 @@ export class SlackHandler {
   }
 
   /**
+   * Upload the images a reply cites (local copy of a configured GitHub repo,
+   * or Google Drive) into the thread. Never throws: a failed upload must not
+   * affect the reply that was already posted.
+   */
+  private async shareCitedImages(
+    channel: string,
+    threadTs: string | undefined,
+    text: string,
+  ): Promise<void> {
+    const cfg = parseImageSharingConfig(process.env);
+    if (!isImageSharingEnabled(cfg)) return;
+    for (const ref of extractImageRefs(text, cfg)) {
+      try {
+        let file: Buffer | string | null = null;
+        let filename = "";
+        if (ref.kind === "github") {
+          file = resolveLocalImage(ref, cfg);
+          filename = path.basename(ref.filePath);
+        } else {
+          const image = await fetchDriveImage(ref.fileId, cfg);
+          if (image) {
+            file = image.data;
+            filename = image.filename;
+          }
+        }
+        if (!file) continue;
+        await this.app.client.files.uploadV2({
+          channel_id: channel,
+          thread_ts: threadTs,
+          file,
+          filename,
+          title: filename,
+        });
+        this.logger.info("Shared cited image", { source: ref.kind, filename });
+      } catch (error) {
+        this.logger.warn("Failed to share cited image", {
+          source: ref.kind,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+  }
+
+  /**
    * Send response based on processing result
    */
   private async sendResponse(
@@ -1711,6 +1762,8 @@ export class SlackHandler {
               event.replyBroadcast,
             ),
         );
+        // Diagrams the reply cites, uploaded into the thread (opt-in, see image-sharing.ts).
+        await this.shareCitedImages(event.channel, threadTs, consolidatedMessage);
       }
 
       if (phaseTimings) {
