@@ -402,6 +402,27 @@ describe("buildSanitizedEnv", () => {
     expect(env.ANTHROPIC_BASE_URL).toBe("https://proxy.example.com");
   });
 
+  it("adds the anthropic-workspace-id header when ANTHROPIC_WORKSPACE_ID is set", () => {
+    process.env.ANTHROPIC_WORKSPACE_ID = " wrkspc_test ";
+    const env = buildSanitizedEnv();
+    expect(env.ANTHROPIC_CUSTOM_HEADERS).toBe(
+      "anthropic-workspace-id: wrkspc_test",
+    );
+    expect(env.ANTHROPIC_WORKSPACE_ID).toBeUndefined();
+  });
+
+  it("keeps existing ANTHROPIC_CUSTOM_HEADERS and appends the workspace header", () => {
+    process.env.ANTHROPIC_CUSTOM_HEADERS = "x-test: 1";
+    process.env.ANTHROPIC_WORKSPACE_ID = "wrkspc_test";
+    expect(buildSanitizedEnv().ANTHROPIC_CUSTOM_HEADERS).toBe(
+      "x-test: 1\nanthropic-workspace-id: wrkspc_test",
+    );
+  });
+
+  it("sets no custom headers for workspace-scoped keys", () => {
+    expect(buildSanitizedEnv().ANTHROPIC_CUSTOM_HEADERS).toBeUndefined();
+  });
+
   it("always sets MCP limits", () => {
     process.env.MCP_TOOL_TIMEOUT = "180000";
     process.env.MAX_MCP_OUTPUT_TOKENS = "10000";
