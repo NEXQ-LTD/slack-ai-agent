@@ -82,6 +82,30 @@ const PRIVATE_IMAGE_HOSTS = [
   "app.assuric.com",
 ];
 
+/**
+ * Markdown (as models write it) to Slack mrkdwn, for text outside code blocks:
+ * links [t](u) -> <u|t>, headings -> bold line, bullets -> "•" (nested "◦"),
+ * **bold** -> *bold*, __italic__ -> _italic_. Inline code is left untouched.
+ */
+export const markdownToSlack = (text: string): string =>
+  text
+    .split(/(`[^`\n]+`)/g)
+    .map((part, i) => {
+      if (i % 2 === 1) return part; // inline code
+      return part
+        .replace(/\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g, "<$2|$1>")
+        .replace(/^#{1,6}\s+(.+?)\s*#*\s*$/gm, (_, title) =>
+          `*${title.replace(/\*\*/g, "")}*`,
+        )
+        .replace(/^([ \t]*)[-*+]\s+/gm, (_, indent: string) => {
+          const depth = Math.floor(indent.replace(/\t/g, "  ").length / 2);
+          return depth === 0 ? "• " : `${"    ".repeat(depth)}◦ `;
+        })
+        .replace(/\*\*([^*\n]+)\*\*/g, "*$1*")
+        .replace(/__([^_\n]+)__/g, "_$1_");
+    })
+    .join("");
+
 /** True when Slack can likely fetch the image URL without credentials. */
 export const isPublicImageUrl = (url: string): boolean => {
   try {
@@ -2039,11 +2063,13 @@ export class SlackHandler {
   }
 
   private formatMessage(text: string): string {
-    return text
+    // Convert Markdown to Slack mrkdwn outside code blocks only.
+    const segments = text
       .replace(/```(?:\w+)?\n([\s\S]*?)```/g, (_, code) => "```" + code + "```")
-      .replace(/`([^`]+)`/g, "`$1`")
-      .replace(/\*\*([^*]+)\*\*/g, "*$1*")
-      .replace(/__([^_]+)__/g, "_$1_");
+      .split(/(```[\s\S]*?```)/g);
+    return segments
+      .map((segment, i) => (i % 2 === 1 ? segment : markdownToSlack(segment)))
+      .join("");
   }
 
   /** Compute a message-specific reaction key (does NOT register the message). */

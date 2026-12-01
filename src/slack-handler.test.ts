@@ -263,6 +263,35 @@ describe("SlackHandler", () => {
     it("preserves inline code", () => {
       expect(fmt("`code`")).toBe("`code`");
     });
+
+    it("converts Markdown links to Slack links", () => {
+      expect(fmt("See [the PDF](https://drive.google.com/file/d/X/view).")).toBe(
+        "See <https://drive.google.com/file/d/X/view|the PDF>.",
+      );
+    });
+
+    it("converts headings to bold lines", () => {
+      expect(fmt("## Details\ntext")).toBe("*Details*\ntext");
+      expect(fmt("# **Answer**")).toBe("*Answer*");
+    });
+
+    it("converts bullets and nested bullets", () => {
+      expect(fmt("- one\n  - two\n    * three\n+ four")).toBe(
+        "• one\n    ◦ two\n        ◦ three\n• four",
+      );
+    });
+
+    it("keeps bold lines, rules and inline code intact", () => {
+      expect(fmt("**Answer:** yes\n---\n`[a](https://x.io)`")).toBe(
+        "*Answer:* yes\n---\n`[a](https://x.io)`",
+      );
+    });
+
+    it("leaves code blocks untouched", () => {
+      expect(fmt("```\n- item [a](https://x.io)\n```\n- item")).toBe(
+        "```- item [a](https://x.io)\n```\n• item",
+      );
+    });
   });
 
   describe("createVotingButtonsBlock", () => {
