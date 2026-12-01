@@ -116,6 +116,7 @@ function createHandler(): TestHarness {
     message: jest.fn(),
     event: jest.fn(),
     action: jest.fn(),
+    view: jest.fn(),
   } as any;
 
   const mockClaudeHandler = {
@@ -501,6 +502,66 @@ describe("SlackHandler", () => {
       });
       const key = priv(handler).getReactionKey(event);
       expect(key).toBe("U1:C2:333.444:333.444");
+    });
+  });
+
+  describe("createBadVoteTask", () => {
+    const body = {
+      trigger_id: "trig",
+      user: { id: "UVOTER" },
+      container: { channel_id: "C456", message_ts: "111.222" },
+      actions: [
+        {
+          value: JSON.stringify({
+            channel: "C456",
+            channel_type: "channel",
+            root_ts: "100.200",
+            question: "Which ISO certificate?",
+            answer: "See [ISO 27001](https://drive.google.com/file/d/abc/view).",
+          }),
+        },
+      ],
+    };
+
+    afterEach(() => {
+      delete process.env.BAD_VOTE_CHANNEL_ID;
+    });
+
+    it("does nothing when BAD_VOTE_CHANNEL_ID is unset", async () => {
+      await priv(handler).createBadVoteTask(body);
+      expect(t.app.client.chat.postMessage).not.toHaveBeenCalled();
+    });
+
+    it("posts the task, then opens the comment modal on its thread", async () => {
+      process.env.BAD_VOTE_CHANNEL_ID = "CFEEDBACK";
+      t.app.client.views = { open: jest.fn().mockResolvedValue({ ok: true }) };
+      t.channelConfig.getChannelName = jest.fn().mockResolvedValue("ask-nex");
+      await priv(handler).createBadVoteTask(body);
+
+      const post = t.app.client.chat.postMessage.mock.calls[0][0];
+      expect(post.channel).toBe("CFEEDBACK");
+      const text = post.blocks[0].text.text;
+      expect(text).toContain("<@UVOTER> in #ask-nex");
+      expect(text).toContain("/archives/C456/p100200");
+      expect(text).toContain("Which ISO certificate?");
+      expect(text).toContain("<https://drive.google.com/file/d/abc/view>");
+
+      const open = t.app.client.views.open.mock.calls[0][0];
+      expect(open.trigger_id).toBe("trig");
+      expect(JSON.parse(open.view.private_metadata)).toEqual({
+        channel: "CFEEDBACK",
+        ts: "1.1",
+      });
+    });
+
+    it("never throws when Slack refuses the post", async () => {
+      process.env.BAD_VOTE_CHANNEL_ID = "CFEEDBACK";
+      t.app.client.chat.postMessage.mockRejectedValueOnce(
+        new Error("not_in_channel"),
+      );
+      await expect(
+        priv(handler).createBadVoteTask(body),
+      ).resolves.toBeUndefined();
     });
   });
 

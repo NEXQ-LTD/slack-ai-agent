@@ -8,6 +8,7 @@ declare module "@slack/bolt" {
     message(...args: any[]): any;
     event(eventName: string, ...args: any[]): any;
     action(actionId: string, ...args: any[]): any;
+    view(callbackId: string, ...args: any[]): any;
 
     // Web client
     client: any;

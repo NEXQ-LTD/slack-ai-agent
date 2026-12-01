@@ -21,6 +21,14 @@ import {
   resolveLocalImage,
 } from "./image-sharing";
 import {
+  BAD_VOTE_MODAL_CALLBACK_ID,
+  buildBadVoteCommentModal,
+  buildBadVoteTaskMessage,
+  formatBadVoteComment,
+  parseBadVoteChannel,
+  parseBadVoteCommentSubmission,
+} from "./bad-vote-tasks";
+import {
   passesSmartReplyStructuralFilter,
   classifySmartReplyCandidate,
 } from "./smart-reply-filter";
@@ -2462,10 +2470,31 @@ export class SlackHandler {
         actionId,
         async ({ ack, body }: { ack: any; body: any }) => {
           await ack();
+          // Before the vote update: the modal needs the click's trigger_id (valid 3 s).
+          if (upvoteStatus === "downvote") await this.createBadVoteTask(body);
           await this.handleVoteAction(body, label, upvoteStatus);
         },
       );
     }
+
+    // Comment typed in the "What was wrong?" modal of a Bad vote (see bad-vote-tasks.ts).
+    this.app.view(
+      BAD_VOTE_MODAL_CALLBACK_ID,
+      async ({ ack, body, view }: { ack: any; body: any; view: any }) => {
+        await ack();
+        const submission = parseBadVoteCommentSubmission(view);
+        if (!submission) return;
+        try {
+          await this.app.client.chat.postMessage({
+            channel: submission.channel,
+            thread_ts: submission.ts,
+            text: formatBadVoteComment(body?.user?.id, submission.comment),
+          });
+        } catch (error) {
+          this.logger.warn("Failed to post Bad vote comment", error);
+        }
+      },
+    );
 
     this.app.action(
       "delete_message",
@@ -2711,6 +2740,52 @@ export class SlackHandler {
     } catch (error) {
       this.logger.warn(
         "Failed to delete ephemeral message via response_url",
+        error,
+      );
+    }
+  }
+
+  /**
+   * Post a task for a Bad vote in BAD_VOTE_CHANNEL_ID, then ask the voter what
+   * was wrong. Never throws: the vote itself must still be recorded.
+   */
+  private async createBadVoteTask(body: any): Promise<void> {
+    const taskChannel = parseBadVoteChannel(process.env);
+    if (!taskChannel) return;
+    try {
+      const parsed = this.parseVotePayload(body?.actions?.[0]);
+      const channel = parsed?.channel || body?.container?.channel_id;
+      const channelType = parsed?.channel_type || "im";
+      const ts = body?.container?.message_ts;
+      const isPrivate = !(await isFullContentLoggingAllowed(
+        channel,
+        channelType,
+      ));
+      const message = buildBadVoteTaskMessage({
+        messageLink: generateSlackMessageLink(channel, parsed?.root_ts || ts),
+        voterId: body?.user?.id,
+        channelName: isPrivate
+          ? undefined
+          : await this.channelConfig.getChannelName(channel, channelType),
+        isPrivate,
+        question: parsed?.question,
+        answer: parsed?.answer || parsed?.message_text,
+      });
+      const posted = await this.app.client.chat.postMessage({
+        channel: taskChannel,
+        ...message,
+        unfurl_links: false,
+        unfurl_media: false,
+      });
+      if (body?.trigger_id && posted?.ts) {
+        await this.app.client.views.open({
+          trigger_id: body.trigger_id,
+          view: buildBadVoteCommentModal({ channel: taskChannel, ts: posted.ts }),
+        });
+      }
+    } catch (error) {
+      this.logger.warn(
+        "Failed to create Bad vote task (is the bot in BAD_VOTE_CHANNEL_ID?)",
         error,
       );
     }
