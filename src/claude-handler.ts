@@ -26,6 +26,7 @@ const ALLOWED_ENV_VARS = new Set([
   "ANTHROPIC_API_KEY",
   "ANTHROPIC_AUTH_TOKEN",
   "ANTHROPIC_BASE_URL",
+  "ANTHROPIC_CUSTOM_HEADERS",
   // AWS CLI auth for local testing (duo sso session creds).
   // In prod, credentials come from the EC2 instance profile via IMDS.
   "AWS_ACCESS_KEY_ID",
@@ -76,6 +77,17 @@ export const buildSanitizedEnv = (
     if (key in process.env) {
       sanitized[key] = process.env[key];
     }
+  }
+  // API keys not scoped to a workspace (e.g. sk-ant-usr-…) must name one on
+  // every request; workspace-scoped keys (sk-ant-api03-…) don't need it.
+  const workspaceId = process.env.ANTHROPIC_WORKSPACE_ID?.trim();
+  if (workspaceId) {
+    sanitized.ANTHROPIC_CUSTOM_HEADERS = [
+      sanitized.ANTHROPIC_CUSTOM_HEADERS,
+      `anthropic-workspace-id: ${workspaceId}`,
+    ]
+      .filter(Boolean)
+      .join("\n");
   }
   // Applied last so a misconfigured runner can't bypass the invariants.
   Object.assign(sanitized, CLAUDE_ENV);

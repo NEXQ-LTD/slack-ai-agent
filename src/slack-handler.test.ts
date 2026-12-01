@@ -80,7 +80,7 @@ jest.mock("./user-utils", () => ({
 }));
 
 import { ChannelConfigManager } from "./channel-config";
-import { SlackHandler } from "./slack-handler";
+import { SlackHandler, isPublicImageUrl } from "./slack-handler";
 import { MessageEvent } from "./types";
 import { UserUtils } from "./user-utils";
 import { trackMessageProcessed } from "./tracking";
@@ -211,6 +211,37 @@ describe("SlackHandler", () => {
     it("returns false for normal messages", () => {
       expect(check("hello world")).toBe(false);
       expect(check("can you help me?")).toBe(false);
+    });
+  });
+
+  describe("buildTextAndImageBlocks", () => {
+    const build = (text: string) => priv(handler).buildTextAndImageBlocks(text);
+
+    it("adds an image block for a public image URL", () => {
+      const blocks = build("Diagram: <https://example.com/arch.png|arch>");
+      expect(blocks).toHaveLength(2);
+      expect(blocks[1]).toMatchObject({ type: "image", image_url: "https://example.com/arch.png" });
+    });
+
+    it("keeps private-repo, Drive and Notion images as links only", () => {
+      const blocks = build(
+        "<https://github.com/NEXQ-LTD/ask-nex/blob/main/documents/a.png|a> " +
+          "https://raw.githubusercontent.com/NEXQ-LTD/x/main/b.png " +
+          "<https://drive.google.com/c.png|c> <https://www.notion.so/d.png|d>",
+      );
+      expect(blocks).toHaveLength(1);
+      expect(blocks[0].type).toBe("section");
+    });
+  });
+
+  describe("isPublicImageUrl", () => {
+    it.each([
+      ["https://example.com/a.png", true],
+      ["https://github.com/org/repo/blob/main/a.png", false],
+      ["https://foo.notion.site/a.png", false],
+      ["not a url", false],
+    ])("%s -> %s", (url, expected) => {
+      expect(isPublicImageUrl(url)).toBe(expected);
     });
   });
 

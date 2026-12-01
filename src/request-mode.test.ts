@@ -1,4 +1,36 @@
-import { FABLE_MODEL, HAIKU_MODEL, resolveMode } from "./request-mode";
+import {
+  FABLE_MODEL,
+  HAIKU_MODEL,
+  OPUS_MODEL,
+  parseDefaultModel,
+  resolveMode,
+} from "./request-mode";
+
+describe("parseDefaultModel", () => {
+  it("defaults to Opus when unset or blank", () => {
+    expect(parseDefaultModel(undefined)).toBe(OPUS_MODEL);
+    expect(parseDefaultModel("  ")).toBe(OPUS_MODEL);
+  });
+
+  it.each(["claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5"])(
+    "accepts %p",
+    model => {
+      expect(parseDefaultModel(` ${model} `)).toBe(model);
+    },
+  );
+
+  it("rejects unknown models", () => {
+    expect(() => parseDefaultModel("gpt-5")).toThrow(/DEFAULT_MODEL/);
+  });
+});
+
+describe("resolveMode with Claude Haiku 5.5", () => {
+  it("keeps effort, which Haiku 5.5 accepts", () => {
+    expect(
+      resolveMode("hi", { model: "claude-haiku-5-5", effort: "low" }),
+    ).toEqual({ model: "claude-haiku-5-5", effort: "low" });
+  });
+});
 
 describe("resolveMode", () => {
   it("returns empty mode for plain text and no channel override", () => {

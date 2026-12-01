@@ -14,6 +14,13 @@ import { ButtonMetadataStore } from "./button-metadata";
 import { splitMessageForSlack } from "./message-splitter";
 import { resolveMode } from "./request-mode";
 import {
+  extractImageRefs,
+  fetchDriveImage,
+  isImageSharingEnabled,
+  parseImageSharingConfig,
+  resolveLocalImage,
+} from "./image-sharing";
+import {
   passesSmartReplyStructuralFilter,
   classifySmartReplyCandidate,
 } from "./smart-reply-filter";
@@ -60,6 +67,30 @@ const isBotAuthoredMessage = (msg: {
   !!msg.bot_id ||
   msg.subtype === "bot_message" ||
   msg.user === SLACKBOT_USER_ID;
+
+// Hosts that serve images only to signed-in users. Slack fetches image blocks
+// anonymously, fails, and rejects the whole message (invalid_blocks).
+const PRIVATE_IMAGE_HOSTS = [
+  "github.com",
+  "raw.githubusercontent.com",
+  "drive.google.com",
+  "docs.google.com",
+  "lh3.googleusercontent.com",
+  "notion.so",
+  "www.notion.so",
+  "notion.site",
+  "app.assuric.com",
+];
+
+/** True when Slack can likely fetch the image URL without credentials. */
+export const isPublicImageUrl = (url: string): boolean => {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return !PRIVATE_IMAGE_HOSTS.some(h => host === h || host.endsWith(`.${h}`));
+  } catch {
+    return false;
+  }
+};
 
 export class SlackHandler {
   private app: App;
@@ -1614,6 +1645,50 @@ export class SlackHandler {
   }
 
   /**
+   * Upload the images a reply cites (local copy of a configured GitHub repo,
+   * or Google Drive) into the thread. Never throws: a failed upload must not
+   * affect the reply that was already posted.
+   */
+  private async shareCitedImages(
+    channel: string,
+    threadTs: string | undefined,
+    text: string,
+  ): Promise<void> {
+    const cfg = parseImageSharingConfig(process.env);
+    if (!isImageSharingEnabled(cfg)) return;
+    for (const ref of extractImageRefs(text, cfg)) {
+      try {
+        let file: Buffer | string | null = null;
+        let filename = "";
+        if (ref.kind === "github") {
+          file = resolveLocalImage(ref, cfg);
+          filename = path.basename(ref.filePath);
+        } else {
+          const image = await fetchDriveImage(ref.fileId, cfg);
+          if (image) {
+            file = image.data;
+            filename = image.filename;
+          }
+        }
+        if (!file) continue;
+        await this.app.client.files.uploadV2({
+          channel_id: channel,
+          thread_ts: threadTs,
+          file,
+          filename,
+          title: filename,
+        });
+        this.logger.info("Shared cited image", { source: ref.kind, filename });
+      } catch (error) {
+        this.logger.warn("Failed to share cited image", {
+          source: ref.kind,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+  }
+
+  /**
    * Send response based on processing result
    */
   private async sendResponse(
@@ -1687,6 +1762,8 @@ export class SlackHandler {
               event.replyBroadcast,
             ),
         );
+        // Diagrams the reply cites, uploaded into the thread (opt-in, see image-sharing.ts).
+        await this.shareCitedImages(event.channel, threadTs, consolidatedMessage);
       }
 
       if (phaseTimings) {
@@ -1947,8 +2024,10 @@ export class SlackHandler {
 
     const blocks: any[] = [{ type: "section", text: { type: "mrkdwn", text } }];
 
-    // Append an image block for each extracted URL (Slack allows up to 50 blocks)
-    for (const url of imageUrls) {
+    // Append an image block for each extracted URL (Slack allows up to 50 blocks).
+    // Skip URLs Slack cannot download (private repos, Drive, Notion): one failed
+    // image makes chat.postMessage reject the whole reply with invalid_blocks.
+    for (const url of imageUrls.filter(isPublicImageUrl)) {
       blocks.push({
         type: "image",
         image_url: url,
