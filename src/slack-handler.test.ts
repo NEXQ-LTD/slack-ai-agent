@@ -1249,6 +1249,31 @@ describe("SlackHandler", () => {
         }),
       );
     });
+
+    describe("image sharing", () => {
+      const reply = { messages: ["see the diagram"], shouldNotRespond: false };
+
+      it("attaches only the rendered images when the agent made some", async () => {
+        const rendered = jest
+          .spyOn(priv(handler), "shareWorkspaceImages")
+          .mockResolvedValue(1);
+        const cited = jest
+          .spyOn(priv(handler), "shareCitedImages")
+          .mockResolvedValue(undefined);
+        await priv(handler).sendResponse(makeEvent(), reply, mockSay, Date.now());
+        expect(rendered).toHaveBeenCalled();
+        expect(cited).not.toHaveBeenCalled();
+      });
+
+      it("attaches the cited images when nothing was rendered", async () => {
+        jest.spyOn(priv(handler), "shareWorkspaceImages").mockResolvedValue(0);
+        const cited = jest
+          .spyOn(priv(handler), "shareCitedImages")
+          .mockResolvedValue(undefined);
+        await priv(handler).sendResponse(makeEvent(), reply, mockSay, Date.now());
+        expect(cited).toHaveBeenCalled();
+      });
+    });
   });
 
   describe("claimLatestSessionMessage (thread coalescing)", () => {

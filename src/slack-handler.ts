@@ -1726,21 +1726,22 @@ export class SlackHandler {
 
   /**
    * Upload the images the agent wrote in `<workspace>/outputs/` during this
-   * turn (e.g. a rendered diagram). Never throws.
+   * turn (e.g. a rendered diagram). Returns how many it found. Never throws.
    */
   private async shareWorkspaceImages(
     event: MessageEvent,
     threadTs: string | undefined,
     startTime: number | undefined,
-  ): Promise<void> {
-    if (!startTime) return;
+  ): Promise<number> {
+    if (!startTime) return 0;
     const workspace = this.claudeHandler.getSession(
       event.user,
       event.channel,
       event.thread_ts || event.ts,
     )?.workingDirectory;
-    if (!workspace) return;
-    for (const file of listWorkspaceImages(workspace, startTime)) {
+    if (!workspace) return 0;
+    const files = listWorkspaceImages(workspace, startTime);
+    for (const file of files) {
       const filename = path.basename(file);
       try {
         await this.app.client.files.uploadV2({
@@ -1758,6 +1759,7 @@ export class SlackHandler {
         });
       }
     }
+    return files.length;
   }
 
   /**
@@ -1834,10 +1836,18 @@ export class SlackHandler {
               event.replyBroadcast,
             ),
         );
-        // Diagrams the reply cites, uploaded into the thread (opt-in, see image-sharing.ts).
-        await this.shareCitedImages(event.channel, threadTs, consolidatedMessage);
-        // Images the agent rendered in its workspace during this turn.
-        await this.shareWorkspaceImages(event, threadTs, startTime);
+        // Images the agent rendered in its workspace during this turn. When
+        // there are some, the diagrams the reply only cites (its references)
+        // stay as links, so the new image is the only one attached.
+        const rendered = await this.shareWorkspaceImages(
+          event,
+          threadTs,
+          startTime,
+        );
+        if (rendered === 0) {
+          // Diagrams the reply cites, uploaded into the thread (opt-in, see image-sharing.ts).
+          await this.shareCitedImages(event.channel, threadTs, consolidatedMessage);
+        }
       }
 
       if (phaseTimings) {
