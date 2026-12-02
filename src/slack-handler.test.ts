@@ -1862,6 +1862,16 @@ describe("markdownToSlack", () => {
     );
   });
 
+  it("converts Markdown italic to Slack italic, and keeps bold as bold", () => {
+    expect(markdownToSlack("*I can detail the full run.*")).toBe("_I can detail the full run._");
+    expect(markdownToSlack("**Answer** then *note* and _kept_")).toBe("*Answer* then _note_ and _kept_");
+    expect(markdownToSlack("## Title\n*more*")).toBe("*Title*\n_more_");
+  });
+
+  it("leaves lone asterisks alone", () => {
+    expect(markdownToSlack("2 * 3 * 4 and a*b*c")).toBe("2 * 3 * 4 and a*b*c");
+  });
+
   it("converts links, bullets and nested bullets", () => {
     expect(
       markdownToSlack("- [Report](https://github.com/r) `v1`\n  - item with `code` - dash"),

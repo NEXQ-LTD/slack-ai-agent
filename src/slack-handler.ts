@@ -94,8 +94,9 @@ const PRIVATE_IMAGE_HOSTS = [
 /**
  * Markdown (as models write it) to Slack mrkdwn, for text outside code blocks:
  * links [t](u) -> <u|t>, headings -> bold line, bullets -> "•" (nested "◦"),
- * **bold** -> *bold*, __italic__ -> _italic_. Inline code is left untouched, also
- * inside bold or headings ("**Audit `prod`**" -> "*Audit `prod`*").
+ * **bold** -> *bold*, *italic* and __italic__ -> _italic_ (a single "*" is bold in
+ * Slack). Inline code is left untouched, also inside bold or headings
+ * ("**Audit `prod`**" -> "*Audit `prod`*").
  */
 export const markdownToSlack = (text: string): string => {
   // Swap inline code for placeholders so that bold spans around it still match.
@@ -104,17 +105,21 @@ export const markdownToSlack = (text: string): string => {
     codes.push(code);
     return `\u0000${codes.length - 1}\u0000`;
   });
+  // Bold is marked with \u0001 until italics are converted, so that Slack's
+  // "*bold*" is not mistaken for a Markdown "*italic*".
   return masked
     .replace(/\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g, "<$2|$1>")
     .replace(/^#{1,6}\s+(.+?)\s*#*\s*$/gm, (_, title: string) =>
-      `*${title.replace(/\*\*/g, "")}*`,
+      `\u0001${title.replace(/\*\*/g, "")}\u0001`,
     )
     .replace(/^([ \t]*)[-*+]\s+/gm, (_, indent: string) => {
       const depth = Math.floor(indent.replace(/\t/g, "  ").length / 2);
       return depth === 0 ? "• " : `${"    ".repeat(depth)}◦ `;
     })
-    .replace(/\*\*([^*\n]+)\*\*/g, "*$1*")
+    .replace(/\*\*([^*\n]+)\*\*/g, "\u0001$1\u0001")
+    .replace(/(^|[^\w*])\*(?=\S)([^*\n]*?\S)\*(?![\w*])/gm, "$1_$2_")
     .replace(/__([^_\n]+)__/g, "_$1_")
+    .replace(/\u0001/g, "*")
     .replace(/\u0000(\d+)\u0000/g, (_, i: string) => codes[Number(i)]);
 };
 
