@@ -6,6 +6,7 @@ import {
   extractImageRefs,
   fetchDriveImage,
   isImageSharingEnabled,
+  listWorkspaceImages,
   parseImageSharingConfig,
   resolveLocalImage,
 } from "./image-sharing";
@@ -138,5 +139,39 @@ describe("fetchDriveImage", () => {
     );
     expect(out).toBeNull();
     expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("listWorkspaceImages", () => {
+  let ws: string;
+  beforeEach(() => {
+    ws = fs.mkdtempSync(path.join(os.tmpdir(), "ws-"));
+    fs.mkdirSync(path.join(ws, "outputs"));
+  });
+  afterEach(() => fs.rmSync(ws, { recursive: true, force: true }));
+
+  it("returns images written since the turn started, not other files", () => {
+    const old = path.join(ws, "outputs", "old.png");
+    fs.writeFileSync(old, "x");
+    fs.utimesSync(old, new Date(1000), new Date(1000));
+    fs.writeFileSync(path.join(ws, "outputs", "new.png"), "x");
+    fs.writeFileSync(path.join(ws, "outputs", "graph.dot"), "x");
+    const found = listWorkspaceImages(ws, 5000).map(f => path.basename(f));
+    expect(found).toEqual(["new.png"]);
+  });
+
+  it("ignores symlinks leaving the folder", () => {
+    const secret = path.join(ws, "secret.png");
+    fs.writeFileSync(secret, "x");
+    fs.symlinkSync(secret, path.join(ws, "outputs", "link.png"));
+    expect(listWorkspaceImages(ws, 0)).toEqual([]);
+  });
+
+  it("caps the number of images and is empty without the folder", () => {
+    for (let i = 0; i < MAX_IMAGES + 2; i++) {
+      fs.writeFileSync(path.join(ws, "outputs", `d${i}.png`), "x");
+    }
+    expect(listWorkspaceImages(ws, 0)).toHaveLength(MAX_IMAGES);
+    expect(listWorkspaceImages(path.join(ws, "missing"), 0)).toEqual([]);
   });
 });

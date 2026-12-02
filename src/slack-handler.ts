@@ -17,6 +17,7 @@ import {
   extractImageRefs,
   fetchDriveImage,
   isImageSharingEnabled,
+  listWorkspaceImages,
   parseImageSharingConfig,
   resolveLocalImage,
 } from "./image-sharing";
@@ -1721,6 +1722,42 @@ export class SlackHandler {
   }
 
   /**
+   * Upload the images the agent wrote in `<workspace>/outputs/` during this
+   * turn (e.g. a rendered diagram). Never throws.
+   */
+  private async shareWorkspaceImages(
+    event: MessageEvent,
+    threadTs: string | undefined,
+    startTime: number | undefined,
+  ): Promise<void> {
+    if (!startTime) return;
+    const workspace = this.claudeHandler.getSession(
+      event.user,
+      event.channel,
+      event.thread_ts || event.ts,
+    )?.workingDirectory;
+    if (!workspace) return;
+    for (const file of listWorkspaceImages(workspace, startTime)) {
+      const filename = path.basename(file);
+      try {
+        await this.app.client.files.uploadV2({
+          channel_id: event.channel,
+          thread_ts: threadTs,
+          file,
+          filename,
+          title: filename,
+        });
+        this.logger.info("Shared workspace image", { filename });
+      } catch (error) {
+        this.logger.warn("Failed to share workspace image", {
+          filename,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+  }
+
+  /**
    * Send response based on processing result
    */
   private async sendResponse(
@@ -1796,6 +1833,8 @@ export class SlackHandler {
         );
         // Diagrams the reply cites, uploaded into the thread (opt-in, see image-sharing.ts).
         await this.shareCitedImages(event.channel, threadTs, consolidatedMessage);
+        // Images the agent rendered in its workspace during this turn.
+        await this.shareWorkspaceImages(event, threadTs, startTime);
       }
 
       if (phaseTimings) {

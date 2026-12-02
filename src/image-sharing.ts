@@ -122,6 +122,40 @@ export const resolveLocalImage = (
   }
 };
 
+/** Folder of a thread workspace whose new images are shared after a reply. */
+export const WORKSPACE_SHARE_DIR = "outputs";
+
+/**
+ * Images the agent wrote in `<workspace>/outputs/` during this turn (modified at
+ * or after `sinceMs`), oldest first, at most MAX_IMAGES. Only regular image
+ * files that really live inside that folder (no symlink escape) and fit
+ * MAX_IMAGE_BYTES.
+ */
+export const listWorkspaceImages = (
+  workspace: string,
+  sinceMs: number,
+): string[] => {
+  try {
+    const root = fs.realpathSync(path.join(workspace, WORKSPACE_SHARE_DIR));
+    const found: Array<{ file: string; mtime: number }> = [];
+    for (const name of fs.readdirSync(root)) {
+      if (!hasImageExtension(name)) continue;
+      const real = fs.realpathSync(path.join(root, name));
+      if (!real.startsWith(root + path.sep)) continue;
+      const stat = fs.statSync(real);
+      if (!stat.isFile() || stat.size > MAX_IMAGE_BYTES) continue;
+      if (stat.mtimeMs < sinceMs) continue;
+      found.push({ file: real, mtime: stat.mtimeMs });
+    }
+    return found
+      .sort((a, b) => a.mtime - b.mtime)
+      .slice(0, MAX_IMAGES)
+      .map(f => f.file);
+  } catch {
+    return [];
+  }
+};
+
 /** Download a Drive image with the bot account's token; null if not an image. */
 export const fetchDriveImage = async (
   fileId: string,
