@@ -94,26 +94,29 @@ const PRIVATE_IMAGE_HOSTS = [
 /**
  * Markdown (as models write it) to Slack mrkdwn, for text outside code blocks:
  * links [t](u) -> <u|t>, headings -> bold line, bullets -> "•" (nested "◦"),
- * **bold** -> *bold*, __italic__ -> _italic_. Inline code is left untouched.
+ * **bold** -> *bold*, __italic__ -> _italic_. Inline code is left untouched, also
+ * inside bold or headings ("**Audit `prod`**" -> "*Audit `prod`*").
  */
-export const markdownToSlack = (text: string): string =>
-  text
-    .split(/(`[^`\n]+`)/g)
-    .map((part, i) => {
-      if (i % 2 === 1) return part; // inline code
-      return part
-        .replace(/\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g, "<$2|$1>")
-        .replace(/^#{1,6}\s+(.+?)\s*#*\s*$/gm, (_, title) =>
-          `*${title.replace(/\*\*/g, "")}*`,
-        )
-        .replace(/^([ \t]*)[-*+]\s+/gm, (_, indent: string) => {
-          const depth = Math.floor(indent.replace(/\t/g, "  ").length / 2);
-          return depth === 0 ? "• " : `${"    ".repeat(depth)}◦ `;
-        })
-        .replace(/\*\*([^*\n]+)\*\*/g, "*$1*")
-        .replace(/__([^_\n]+)__/g, "_$1_");
+export const markdownToSlack = (text: string): string => {
+  // Swap inline code for placeholders so that bold spans around it still match.
+  const codes: string[] = [];
+  const masked = text.replace(/`[^`\n]+`/g, (code) => {
+    codes.push(code);
+    return `\u0000${codes.length - 1}\u0000`;
+  });
+  return masked
+    .replace(/\[([^\]\n]+)\]\((https?:\/\/[^)\s]+)\)/g, "<$2|$1>")
+    .replace(/^#{1,6}\s+(.+?)\s*#*\s*$/gm, (_, title: string) =>
+      `*${title.replace(/\*\*/g, "")}*`,
+    )
+    .replace(/^([ \t]*)[-*+]\s+/gm, (_, indent: string) => {
+      const depth = Math.floor(indent.replace(/\t/g, "  ").length / 2);
+      return depth === 0 ? "• " : `${"    ".repeat(depth)}◦ `;
     })
-    .join("");
+    .replace(/\*\*([^*\n]+)\*\*/g, "*$1*")
+    .replace(/__([^_\n]+)__/g, "_$1_")
+    .replace(/\u0000(\d+)\u0000/g, (_, i: string) => codes[Number(i)]);
+};
 
 /** True when Slack can likely fetch the image URL without credentials. */
 export const isPublicImageUrl = (url: string): boolean => {

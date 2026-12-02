@@ -80,7 +80,7 @@ jest.mock("./user-utils", () => ({
 }));
 
 import { ChannelConfigManager } from "./channel-config";
-import { SlackHandler, isPublicImageUrl } from "./slack-handler";
+import { SlackHandler, isPublicImageUrl, markdownToSlack } from "./slack-handler";
 import { MessageEvent } from "./types";
 import { UserUtils } from "./user-utils";
 import { trackMessageProcessed } from "./tracking";
@@ -1817,5 +1817,29 @@ describe("SlackHandler", () => {
       const result = await priv(handler).handleSpecialCommands(event, mockSay);
       expect(result).toBe(false);
     });
+  });
+});
+
+describe("markdownToSlack", () => {
+  it("converts bold that contains inline code", () => {
+    expect(markdownToSlack("**Audit `full`, project `nex-staging`**")).toBe(
+      "*Audit `full`, project `nex-staging`*",
+    );
+  });
+
+  it("converts a heading that contains inline code", () => {
+    expect(markdownToSlack("## Audit of `nex-ask-bot`")).toBe("*Audit of `nex-ask-bot`*");
+  });
+
+  it("leaves Markdown inside inline code untouched", () => {
+    expect(markdownToSlack("Run `a **b** [c](https://x.io)` now")).toBe(
+      "Run `a **b** [c](https://x.io)` now",
+    );
+  });
+
+  it("converts links, bullets and nested bullets", () => {
+    expect(
+      markdownToSlack("- [Report](https://github.com/r) `v1`\n  - item with `code` - dash"),
+    ).toBe("• <https://github.com/r|Report> `v1`\n    ◦ item with `code` - dash");
   });
 });
